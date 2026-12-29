@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Public school metadata and cache-invalidation version counter for Spark quota efficiency.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string", "maxLength": 120, "description": "Nama resmi sekolah." },
+        "schoolYear": { "type": "string", "maxLength": 30, "description": "Tahun ajaran aktif." },
+        "dataVersion": { "type": "number", "description": "Versi cache roster/paket soal untuk menekan jumlah read Spark." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp pembaruan terakhir." }
+      },
+      "required": ["schoolName", "schoolYear", "dataVersion", "updatedAt"]
+    },
+    "StaffPins": {
+      "title": "StaffPins",
+      "description": "Admin-only backup PIN settings for offline fallback.",
+      "type": "object",
+      "properties": {
+        "admin": { "type": "string", "maxLength": 40 },
+        "kelas": { "type": "object" },
+        "mapel": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["admin", "kelas", "mapel", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted administrator membership keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "createdAt"]
+    },
+    "StaffAccess": {
+      "title": "StaffAccess",
+      "description": "Admin-managed role assignment keyed by normalized Google email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "guru_kelas", "guru_mapel"] },
+        "assignedClass": { "type": "string", "maxLength": 10 },
+        "assignedSubject": { "type": "string", "maxLength": 80 },
+        "mapelCode": { "type": "string", "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "assignedClass", "assignedSubject", "mapelCode", "active", "createdAt", "updatedAt"]
+    },
+    "ClassRoster": {
+      "title": "ClassRoster",
+      "description": "Compact single-document class roster (non-PII student display list) to keep reads to 1 per student.",
+      "type": "object",
+      "properties": {
+        "className": { "type": "string", "enum": ["3A", "3B", "4A", "4B", "5A", "5B", "6A", "6B"] },
+        "homeroomTeacherName": { "type": "string", "maxLength": 120 },
+        "students": { "type": "array", "description": "Bounded array (<=60) of {id, name}." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["className", "homeroomTeacherName", "students", "updatedAt"]
+    },
+    "ClassRosterPrivate": {
+      "title": "ClassRosterPrivate",
+      "description": "Isolated staff-only homeroom teacher NIP metadata (separated from public student roster).",
+      "type": "object",
+      "properties": {
+        "className": { "type": "string", "enum": ["3A", "3B", "4A", "4B", "5A", "5B", "6A", "6B"] },
+        "homeroomTeacherNip": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["className", "homeroomTeacherNip", "updatedAt"]
+    },
+    "ExamPackage": {
+      "title": "ExamPackage",
+      "description": "Assessment package with up to 120 TKA-format questions, schedule window, and metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "targetClass": { "type": "string", "enum": ["3A", "3B", "4A", "4B", "5A", "5B", "6A", "6B"] },
+        "duration": { "type": "number" },
+        "kktp": { "type": "number" },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "token": { "type": "string", "maxLength": 40 },
+        "shuffleQuestions": { "type": "boolean" },
+        "shuffleOptions": { "type": "boolean" },
+        "scheduleStart": { "type": "string", "maxLength": 32 },
+        "scheduleEnd": { "type": "string", "maxLength": 32 },
+        "questions": { "type": "array", "description": "Bounded array (<=120) of question maps." },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "subject", "targetClass", "duration", "kktp", "status", "token", "shuffleQuestions", "shuffleOptions", "scheduleStart", "scheduleEnd", "questions", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Single student exam submission keyed by {examId}__{studentId} (1 write per student per exam).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examTitle": { "type": "string", "maxLength": 200 },
+        "studentId": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentClass": { "type": "string", "enum": ["3A", "3B", "4A", "4B", "5A", "5B", "6A", "6B"] },
+        "subject": { "type": "string", "maxLength": 80 },
+        "score": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "earnedPoints": { "type": "number" },
+        "maxPoints": { "type": "number" },
+        "questionScores": { "type": "object" },
+        "studentAnswers": { "type": "object" },
+        "needsManualReview": { "type": "boolean" },
+        "tabSwitchCount": { "type": "number" },
+        "durationSpentSec": { "type": "number" },
+        "completedAtDisplay": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["submitted", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "examId", "examTitle", "studentId", "studentName", "studentClass", "subject", "score", "correctCount", "totalQuestions", "earnedPoints", "maxPoints", "questionScores", "studentAnswers", "needsManualReview", "tabSwitchCount", "durationSpentSec", "completedAtDisplay", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/config/app": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Public school config and cache version counter."
+    },
+    "/config/staffPins": {
+      "schema": { "$ref": "#/entities/StaffPins" },
+      "description": "Admin-only offline fallback PIN configuration."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted administrator accounts."
+    },
+    "/staffEmails/{emailKey}": {
+      "schema": { "$ref": "#/entities/StaffAccess" },
+      "description": "Admin-managed Google email role assignments for Wali Kelas and Guru Mapel."
+    },
+    "/rosters/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoster" },
+      "description": "Compact single-document class rosters for 3A-6B (non-PII)."
+    },
+    "/rosterPrivate/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRosterPrivate" },
+      "description": "Protected staff-only homeroom NIP data."
+    },
+    "/exams/{examId}": {
+      "schema": { "$ref": "#/entities/ExamPackage" },
+      "description": "Exam packages with questions, schedule windows, and active/inactive state."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/ExamResult" },
+      "description": "Student exam submissions; write-once by students, read/review/delete scoped to staff & admin."
+    }
+  }
+}

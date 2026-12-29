@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===== GLOBAL HELPERS (ZERO DB READS FIRST) =====
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidClass(c) {
+      return c in ['3A', '3B', '4A', '4B', '5A', '5B', '6A', '6B'];
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function myEmailKey() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'nanang.robiyanto41@admin.sd.belajar.id';
+    }
+
+    function hasStaffDoc() {
+      return isVerified()
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/staffEmails/$(myEmailKey()));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staffEmails/$(myEmailKey())).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (hasStaffDoc() && staffData().active == true && staffData().role == 'admin');
+    }
+
+    function isWaliKelas(cls) {
+      return hasStaffDoc()
+        && staffData().active == true
+        && staffData().role == 'guru_kelas'
+        && staffData().assignedClass == cls;
+    }
+
+    function isGuruMapel(subj) {
+      return hasStaffDoc()
+        && staffData().active == true
+        && staffData().role == 'guru_mapel'
+        && staffData().assignedSubject == subj;
+    }
+
+    function isAnyStaff() {
+      return isAdmin() || (hasStaffDoc() && staffData().active == true);
+    }
+
+    function canManageExamData(data) {
+      return isAdmin()
+        || isWaliKelas(data.targetClass)
+        || isGuruMapel(data.subject);
+    }
+
+    // ===== VALIDATION BLUEPRINTS =====
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['schoolName', 'schoolYear', 'dataVersion', 'updatedAt'])
+        && data.keys().hasOnly(['schoolName', 'schoolYear', 'dataVersion', 'updatedAt'])
+        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120
+        && data.schoolYear is string && data.schoolYear.size() >= 1 && data.schoolYear.size() <= 30
+        && data.dataVersion is number && data.dataVersion >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffPins(data) {
+      return data.keys().hasAll(['admin', 'kelas', 'mapel', 'updatedAt'])
+        && data.keys().hasOnly(['admin', 'kelas', 'mapel', 'updatedAt'])
+        && data.admin is string && data.admin.size() >= 1 && data.admin.size() <= 40
+        && data.kelas is map && data.kelas.size() <= 16
+        && data.mapel is map && data.mapel.size() <= 16
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['email', 'name', 'createdAt'])
+        && data.keys().hasOnly(['email', 'name', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStaffAccess(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'assignedClass', 'assignedSubject', 'mapelCode', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'name', 'role', 'assignedClass', 'assignedSubject', 'mapelCode', 'active', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role in ['admin', 'guru_kelas', 'guru_mapel']
+        && data.assignedClass is string && data.assignedClass.size() <= 10
+        && data.assignedSubject is string && data.assignedSubject.size() <= 80
+        && data.mapelCode is string && data.mapelCode.size() <= 20
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoster(data) {
+      return data.keys().hasAll(['className', 'homeroomTeacherName', 'students', 'updatedAt'])
+        && data.keys().hasOnly(['className', 'homeroomTeacherName', 'students', 'updatedAt'])
+        && isValidClass(data.className)
+        && data.homeroomTeacherName is string && data.homeroomTeacherName.size() <= 120
+        && data.students is list && data.students.size() <= 60
+        && (data.students.size() == 0 || (data.students[0] is map && data.students[0].keys().hasOnly(['id', 'name'])))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRosterPrivate(data) {
+      return data.keys().hasAll(['className', 'homeroomTeacherNip', 'updatedAt'])
+        && data.keys().hasOnly(['className', 'homeroomTeacherNip', 'updatedAt'])
+        && isValidClass(data.className)
+        && data.homeroomTeacherNip is string && data.homeroomTeacherNip.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExam(data) {
+      return data.keys().hasAll(['id', 'title', 'subject', 'targetClass', 'duration', 'kktp', 'status', 'token', 'shuffleQuestions', 'shuffleOptions', 'scheduleStart', 'scheduleEnd', 'questions', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'subject', 'targetClass', 'duration', 'kktp', 'status', 'token', 'shuffleQuestions', 'shuffleOptions', 'scheduleStart', 'scheduleEnd', 'questions', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && isValidClass(data.targetClass)
+        && data.duration is number && data.duration >= 1 && data.duration <= 360
+        && data.kktp is number && data.kktp >= 0 && data.kktp <= 100
+        && data.status in ['aktif', 'nonaktif']
+        && data.token is string && data.token.size() <= 40
+        && data.shuffleQuestions is bool
+        && data.shuffleOptions is bool
+        && data.scheduleStart is string && data.scheduleStart.size() <= 32
+        && data.scheduleEnd is string && data.scheduleEnd.size() <= 32
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 120
+        && data.questions[0] is map
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResult(data) {
+      return data.keys().hasAll(['id', 'examId', 'examTitle', 'studentId', 'studentName', 'studentClass', 'subject', 'score', 'correctCount', 'totalQuestions', 'earnedPoints', 'maxPoints', 'questionScores', 'studentAnswers', 'needsManualReview', 'tabSwitchCount', 'durationSpentSec', 'completedAtDisplay', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'examId', 'examTitle', 'studentId', 'studentName', 'studentClass', 'subject', 'score', 'correctCount', 'totalQuestions', 'earnedPoints', 'maxPoints', 'questionScores', 'studentAnswers', 'needsManualReview', 'tabSwitchCount', 'durationSpentSec', 'completedAtDisplay', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id.size() <= 128
+        && isValidId(data.examId) && data.examId.size() <= 80
+        && data.examTitle is string && data.examTitle.size() >= 1 && data.examTitle.size() <= 200
+        && isValidId(data.studentId) && data.studentId.size() <= 40
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && isValidClass(data.studentClass)
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 120
+        && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 120
+        && data.earnedPoints is number && data.earnedPoints >= 0 && data.earnedPoints <= 2000
+        && data.maxPoints is number && data.maxPoints >= 1 && data.maxPoints <= 2000
+        && data.earnedPoints <= data.maxPoints
+        && data.questionScores is map && data.questionScores.size() <= 120
+        && data.studentAnswers is map && data.studentAnswers.size() <= 120
+        && data.needsManualReview is bool
+        && data.tabSwitchCount is number && data.tabSwitchCount >= 0 && data.tabSwitchCount <= 20
+        && data.durationSpentSec is number && data.durationSpentSec >= 1 && data.durationSpentSec <= 86400
+        && data.completedAtDisplay is string && data.completedAtDisplay.size() >= 1 && data.completedAtDisplay.size() <= 60
+        && data.status in ['submitted', 'reviewed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ===== /config/app (public metadata & version counter) =====
+    match /config/app {
+      allow get: if true;
+      allow create: if isVerified() && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified() && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isAnyStaff()
+            && incoming().schoolName == existing().schoolName
+            && incoming().schoolYear == existing().schoolYear
+            && incoming().diff(existing()).affectedKeys().hasOnly(['dataVersion', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ===== /config/staffPins (Admin-only offline fallback PINs) =====
+    match /config/staffPins {
+      allow get: if isAdmin();
+      allow create, update: if isVerified() && isValidStaffPins(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // ===== /admins/{uid} =====
+    match /admins/{uid} {
+      allow get: if isAdmin() || (isVerified() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) && isValidAdminMember(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isVerified() && isValidId(uid) && isValidAdminMember(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name'])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(uid) && isAdmin();
+    }
+
+    // ===== /staffEmails/{emailKey} (Admin-managed teacher RBAC) =====
+    match /staffEmails/{emailKey} {
+      allow get: if isAdmin() || (isVerified() && request.auth.token.email is string && myEmailKey() == emailKey);
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(emailKey) && isValidStaffAccess(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified() && isValidId(emailKey) && isValidStaffAccess(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'role', 'assignedClass', 'assignedSubject', 'mapelCode', 'active', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(emailKey) && isAdmin();
+    }
+
+    // ===== /rosters/{classId} (Non-PII class roster; 1 read per student) =====
+    match /rosters/{classId} {
+      allow get: if isValidClass(classId);
+      allow list: if isAnyStaff();
+      allow create: if isVerified() && isValidClass(classId) && isValidRoster(incoming())
+        && incoming().className == classId
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isWaliKelas(classId));
+      allow update: if isVerified() && isValidClass(classId) && isValidRoster(incoming())
+        && incoming().className == existing().className
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['homeroomTeacherName', 'students', 'updatedAt'])
+        && (isAdmin() || isWaliKelas(classId));
+      allow delete: if isVerified() && isValidClass(classId) && isAdmin();
+    }
+
+    // ===== /rosterPrivate/{classId} (Isolated staff NIP) =====
+    match /rosterPrivate/{classId} {
+      allow get: if isValidClass(classId) && (isAdmin() || isWaliKelas(classId));
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidClass(classId) && isValidRosterPrivate(incoming())
+        && incoming().className == classId
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isWaliKelas(classId));
+      allow update: if isVerified() && isValidClass(classId) && isValidRosterPrivate(incoming())
+        && incoming().className == existing().className
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['homeroomTeacherNip', 'updatedAt'])
+        && (isAdmin() || isWaliKelas(classId));
+      allow delete: if isVerified() && isValidClass(classId) && isAdmin();
+    }
+
+    // ===== /exams/{examId} =====
+    match /exams/{examId} {
+      allow get: if isValidId(examId) && (existing().status == 'aktif' || canManageExamData(existing()));
+      allow list: if resource.data.status == 'aktif'
+        || isAdmin()
+        || isWaliKelas(resource.data.targetClass)
+        || isGuruMapel(resource.data.subject);
+      allow create: if isVerified() && isValidId(examId) && isValidExam(incoming())
+        && incoming().id == examId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canManageExamData(incoming());
+      allow update: if isVerified() && isValidId(examId) && isValidExam(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            canManageExamData(existing())
+            && canManageExamData(incoming())
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['scheduleStart', 'scheduleEnd', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'targetClass', 'duration', 'kktp', 'status', 'token', 'shuffleQuestions', 'shuffleOptions', 'scheduleStart', 'scheduleEnd', 'questions', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if isVerified() && isValidId(examId) && canManageExamData(existing());
+    }
+
+    // ===== /results/{resultId} (Write-once student submit; staff-scoped reads/updates) =====
+    match /results/{resultId} {
+      allow get: if isValidId(resultId) && (
+        isAdmin()
+        || isWaliKelas(existing().studentClass)
+        || isGuruMapel(existing().subject)
+      );
+      allow list: if isAdmin()
+        || isWaliKelas(resource.data.studentClass)
+        || isGuruMapel(resource.data.subject);
+      allow create: if isValidId(resultId) && isValidResult(incoming())
+        && incoming().id == resultId
+        && resultId == incoming().examId + '__' + incoming().studentId
+        && incoming().status == 'submitted'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/exams/$(incoming().examId))
+        && get(/databases/$(database)/documents/exams/$(incoming().examId)).data.status == 'aktif'
+        && get(/databases/$(database)/documents/exams/$(incoming().examId)).data.targetClass == incoming().studentClass
+        && get(/databases/$(database)/documents/exams/$(incoming().examId)).data.subject == incoming().subject;
+      allow update: if isVerified() && isValidId(resultId) && isValidResult(incoming())
+        && incoming().id == existing().id
+        && incoming().examId == existing().examId
+        && incoming().studentId == existing().studentId
+        && incoming().studentClass == existing().studentClass
+        && incoming().subject == existing().subject
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            (isWaliKelas(existing().studentClass) || isGuruMapel(existing().subject))
+            && existing().status != 'reviewed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['score', 'correctCount', 'earnedPoints', 'maxPoints', 'questionScores', 'needsManualReview', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(resultId) && (
+        isAdmin()
+        || isWaliKelas(existing().studentClass)
+        || isGuruMapel(existing().subject)
+      );
+    }
+
+    // ===== /test/connection (startup connectivity probe; strictly denied to clients) =====
+    match /test/connection {
+      allow read, write: if false;
+    }
+  }
+}

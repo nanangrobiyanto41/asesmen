@@ -1,0 +1,6 @@
+{
+  "name": "SAS TKA SDN 011 Sangatta Selatan",
+  "description": "Portal Resmi Asesmen SDN 011 Sangatta Selatan (SAS & TKA Offline Standalone).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
