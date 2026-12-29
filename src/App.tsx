@@ -36,7 +36,7 @@ export default function App() {
     <iframe
       ref={iframeRef}
       onLoad={handleLoad}
-      src="/assets/aistudio/SAS-SDN011-TKA-Standalone__1__59c84682.html"
+      src="./assets/aistudio/SAS-SDN011-TKA-Standalone__1__59c84682.html"
       title="Portal Resmi Asesmen SDN 011 Sangatta Selatan"
       className="fixed inset-0 h-screen w-screen border-0 block"
       allow="fullscreen"
